@@ -120,6 +120,8 @@ void PluginNode::prepareToPlay (const tracktion::graph::PlaybackInitialisationIn
     if (shouldUseFineGrainAutomation (*plugin))
         subBlockSizeToUse = std::max (128, 128 * juce::roundToInt (info.sampleRate / 44100.0));
 
+    midiMessageArray.reserve (256);   // ARLA: a plugin writing MIDI (FISHBONE hardware mode) does not allocate in normal use
+
     canProcessBypassed = balanceLatency
                             && dynamic_cast<ExternalPlugin*> (plugin.get()) != nullptr
                             && latencyNumSamples > 0;
@@ -219,9 +221,10 @@ void PluginNode::process (ProcessContext& pc)
     {
         const auto blockTimeRange = getEditTimeRange();
         auto inputMidiIter = inputBuffers.midi.begin();
+        outputBuffers.midi.clear();   // ARLA: every sub-block merges into it (sub-block 0 used to swap in)
 
         // Process in blocks
-        for (int subBlockNum = 0;; ++subBlockNum)
+        for (;;)
         {
             auto numSamplesThisBlock = std::min (subBlockSize, numSamplesLeft);
 
@@ -254,11 +257,10 @@ void PluginNode::process (ProcessContext& pc)
                                                                            blockTimeRange.getStart() + toDuration (subBlockTimeRange.getEnd()) },
                                                                          outputAudioBuffer));
 
-            // Then copy the buffers to the outputs
-            if (subBlockNum == 0)
-                outputBuffers.midi.swapWith (midiMessageArray);
-            else
-                outputBuffers.midi.mergeFrom (midiMessageArray);
+            // Then copy the buffers to the outputs. ARLA: each sub-block's MIDI is relative to its own start, so it is
+            // shifted by that start (in samples, so a stopped playhead's empty time range still places it). Merged, not
+            // swapped, so midiMessageArray keeps the storage reserved in prepareToPlay.
+            outputBuffers.midi.mergeFromWithOffset (midiMessageArray, numSamplesDone / sampleRate);
 
             numSamplesDone += numSamplesThisBlock;
             numSamplesLeft -= numSamplesThisBlock;
