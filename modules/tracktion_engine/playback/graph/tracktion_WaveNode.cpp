@@ -1260,7 +1260,7 @@ public:
         {
             timeStretchSource->setSpeed (blockSpeedRatio);
             if (rePitchTranspose && blockSpeedRatio > 0.0)
-                timeStretchSource->setPitch (*rePitchTranspose + 12.0 * std::log2 (blockSpeedRatio));
+                timeStretchSource->setPitch (std::clamp (*rePitchTranspose + 12.0 * std::log2 (blockSpeedRatio), -48.0, 48.0)); // ARLA's own transpose range
         }
         else
             resamplerReader->setSpeedRatio (blockSpeedRatio);
