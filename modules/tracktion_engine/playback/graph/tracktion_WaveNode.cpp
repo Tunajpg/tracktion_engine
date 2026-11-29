@@ -1224,6 +1224,14 @@ public:
     {
     }
 
+    // ARLA (Re-Pitch transpose): a stretcher standing in for Re-Pitch's resampler -- its pitch follows each
+    // block's speed as resampling's would, plus a fixed transpose.
+    TimeRangeReader (std::unique_ptr<TimeStretchReaderBase> input, float rePitchTransposeSemitones)
+        : TimeRangeReader (std::move (input))
+    {
+        rePitchTranspose = rePitchTransposeSemitones;
+    }
+
     TimeRangeReader (std::unique_ptr<AudioReader> input,
                      TimeStretchReaderBase* timeStretcher)
         : SingleInputAudioReader (std::move (input)),
@@ -1249,7 +1257,11 @@ public:
         const auto blockSpeedRatio = (tr.getLength() / editDuration) * playbackSpeedRatio;
 
         if (timeStretchSource)
+        {
             timeStretchSource->setSpeed (blockSpeedRatio);
+            if (rePitchTranspose && blockSpeedRatio > 0.0)
+                timeStretchSource->setPitch (*rePitchTranspose + 12.0 * std::log2 (blockSpeedRatio));
+        }
         else
             resamplerReader->setSpeedRatio (blockSpeedRatio);
 
@@ -1263,6 +1275,7 @@ public:
 
     ResamplerReader* resamplerReader = nullptr;
     TimeStretchReaderBase* timeStretchSource = nullptr;
+    std::optional<double> rePitchTranspose;
 };
 
 
@@ -2315,6 +2328,11 @@ bool WaveNodeRealTime::buildAudioReaderGraph()
     }
 
     const bool timestretchDisabled = timeStretcherMode == TimeStretcher::Mode::disabled;
+    // ARLA (Re-Pitch transpose, qa-pass r2 #277): Re-Pitch is TimeStretcher::disabled, a chain with no stretcher,
+    // so pitchChangeSemitones went nowhere. Transposed, it takes a stretcher after all, pitched to follow its
+    // speed (see TimeRangeReader) plus the transpose; untransposed it stays pure resampling.
+    const bool rePitchTransposed = timestretchDisabled && pitchChangeSemitones != 0.0f && syncPitch == SyncPitch::no;
+    const auto stretchMode = rePitchTransposed ? TimeStretcher::defaultMode : timeStretcherMode;
     std::unique_ptr<ResamplerReader> resamplerAudioReader;
 
     if (resamplingQuality == ResamplingQuality::lagrange)
@@ -2325,12 +2343,12 @@ bool WaveNodeRealTime::buildAudioReaderGraph()
     resamplerReader = resamplerAudioReader.get();
     std::unique_ptr<TimeStretchReaderBase> timeStretchReader;
 
-    if (! timestretchDisabled)
+    if (! timestretchDisabled || rePitchTransposed)
     {
         if (readAhead == ReadAhead::no)
-            timeStretchReader = std::make_unique<TimeStretchReader> (std::move (resamplerAudioReader), timeStretcherMode, elastiqueProOptions);
+            timeStretchReader = std::make_unique<TimeStretchReader> (std::move (resamplerAudioReader), stretchMode, elastiqueProOptions);
         else
-            timeStretchReader = std::make_unique<ReadAheadTimeStretchReader> (std::move (resamplerAudioReader), timeStretcherMode, elastiqueProOptions, outputBlockSize);
+            timeStretchReader = std::make_unique<ReadAheadTimeStretchReader> (std::move (resamplerAudioReader), stretchMode, elastiqueProOptions, outputBlockSize);
     }
 
     auto timeStretcher = timeStretchReader.get();
@@ -2346,7 +2364,11 @@ bool WaveNodeRealTime::buildAudioReaderGraph()
     }
     else
     {
-        if (timestretchDisabled)
+        if (rePitchTransposed)
+        {
+            timeRangeReader    = std::make_unique<TimeRangeReader> (std::move (timeStretchReader), pitchChangeSemitones);
+        }
+        else if (timestretchDisabled)
         {
             timeRangeReader    = std::make_unique<TimeRangeReader> (std::move (resamplerAudioReader));
         }
