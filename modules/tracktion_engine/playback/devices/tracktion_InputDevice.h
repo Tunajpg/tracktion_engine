@@ -101,6 +101,12 @@ public:
     /** Returns the targets this instance is assigned to. */
     juce::Array<EditItemID> getTargets() const;
 
+    /** ARLA: applies a pending arm / destination change now instead of on the message loop. An arm
+        change is applied asynchronously, and applied while recording it stops the take and punches a
+        new one in at the playhead (ignoring the punch range), so call this before starting to record.
+    */
+    void applyPendingRecordingStatus()          { recordStatusUpdater.handleUpdateNowIfNeeded(); }
+
     /** Assigns this input to either an AudioTrack or a ClipSlot. */
     [[ nodiscard ]] tl::expected<Destination*, juce::String> setTarget (EditItemID targetID, bool moveToTrack, juce::UndoManager*,
                                                                         std::optional<int> index = std::nullopt);
