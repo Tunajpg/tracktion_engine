@@ -1799,8 +1799,11 @@ int64_t WaveNode::editPositionToFileSample (int64_t timelinePosition) const noex
 
 int64_t WaveNode::editTimeToFileSample (TimePosition editTime) const noexcept
 {
-    return (int64_t) ((editTime - toDuration (editPosition.getStart() - offset)).inSeconds()
-                       * originalSpeedRatio * audioFileSampleRate + 0.5);
+    // DAW fork (qa-pass gap 6): floor, not a cast -- the cast truncates a negative position (a block that starts
+    // before the clip) toward zero, one sample off, so that block read one file sample too few and was resampled
+    // at a ratio just off 1: a few ms of residue after every clip start, placed by where the blocks fell.
+    return (int64_t) std::floor ((editTime - toDuration (editPosition.getStart() - offset)).inSeconds()
+                                  * originalSpeedRatio * audioFileSampleRate + 0.5);
 }
 
 bool WaveNode::updateFileSampleRate()
@@ -1875,7 +1878,10 @@ void WaveNode::processSection (ProcessContext& pc, juce::Range<int64_t> timeline
         playhead->setPosition (fileTime);
     }
 
-    reader->setReadPosition (fileStart);
+    // DAW fork (qa-pass gap 6): read the Lagrange interpolator's base latency ahead. It outputs the input from
+    // getBaseLatency() samples back, so reading from fileStart played every clip 2 file samples late -- and each
+    // print of a print (Bounce, Consolidate, Flatten) added 2 more, so none nulled against its source.
+    reader->setReadPosition (fileStart + (SampleCount) juce::LagrangeInterpolator::getBaseLatency());
 
     auto destBuffer = pc.buffers.audio;
     auto numFrames = destBuffer.getNumFrames();
