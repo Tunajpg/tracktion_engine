@@ -38,6 +38,11 @@ public:
     void setChannelAllowed (int midiChannel, bool);
     bool isChannelAllowed (int midiChannel) const   { return ! disallowedChannels[midiChannel - 1]; }
 
+    /** ARLA: a device that is both a keyboard and a control surface (the OP-1 in controller mode) keeps
+        its controller messages out of the instruments -- the app reads them from its own port. Notes,
+        pitch bend and everything else still pass. */
+    std::atomic<bool> dropControllerMessages { false };
+
     struct NoteFilterRange
     {
         int startNote = 0, endNote = 128;

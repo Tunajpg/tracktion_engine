@@ -546,6 +546,9 @@ void MidiInputDevice::handleNoteOff (juce::MidiKeyboardState*, int /*midiChannel
 
 void MidiInputDevice::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& m)
 {
+    if (dropControllerMessages && m.isController())
+        return;
+
     const juce::ScopedValueSetter<bool> svs (eventReceivedFromDevice, true, false);
     handleIncomingMidiMessage (m, midiSourceID);
     keyboardState.processNextMidiEvent (m);
